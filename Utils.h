@@ -28,6 +28,9 @@ int print_bytes(const unsigned char* bytes, int length);
 
 void getFileListNoPfs(psvpfs::path root_path, std::set<psvpfs::path>& files, std::set<psvpfs::path>& directories);
 
+//true when both name the same existing directory
+bool is_same_directory(const psvpfs::path& left, const psvpfs::path& right);
+
 //this can be linked only to existing file!
 struct sce_junction
 {
@@ -60,6 +63,12 @@ public:
    //open real file linked with this junction
    bool open(std::ifstream& in) const;
 
+   //open real file linked with this junction for writing over its data without truncating it
+   bool open_for_overwrite(std::ofstream& out) const;
+
+   //resize real file linked with this junction
+   bool resize(std::uintmax_t size) const;
+
    //create empty directory in destination root using path from this junction
    bool create_empty_directory(const psvpfs::path& source_root, const psvpfs::path& destination_root) const;
 
@@ -78,6 +87,9 @@ public:
 
    //return corresponding virtual path
    const psvpfs::path& get_value() const;
+
+   //return linked real path, empty when not linked
+   const psvpfs::path& get_real() const;
 
 public:
    //this operator should only be used for printing to console!

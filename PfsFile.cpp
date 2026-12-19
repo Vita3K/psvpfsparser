@@ -133,12 +133,31 @@ int PfsFile::init_crypt_ctx(CryptEngineWorkCtx* work_ctx, sig_tbl_t& block, std:
    return 0;
 }
 
-int PfsFile::decrypt_icv_file(const psvpfs::path& destination_root) const
+int PfsFile::open_output(const psvpfs::path& destination_root, bool in_place, std::ofstream& outputStream) const
 {
-   //create new file
+   //in place the output is written in the same steps and sizes as the input is read
+   //so every block goes back over the encrypted block it came from after that block was read
+   if(in_place)
+   {
+      if(!m_filepath.open_for_overwrite(outputStream))
+      {
+         m_output << "Failed to open " << m_filepath << std::endl;
+         return -1;
+      }
+      return 0;
+   }
 
-   std::ofstream outputStream;
+   //create new file
    if(!m_filepath.create_empty_file(m_titleIdPath, destination_root, outputStream))
+      return -1;
+
+   return 0;
+}
+
+int PfsFile::decrypt_icv_file(const psvpfs::path& destination_root, bool in_place) const
+{
+   std::ofstream outputStream;
+   if(open_output(destination_root, in_place, outputStream) < 0)
       return -1;
 
    //open encrypted file
@@ -192,15 +211,20 @@ int PfsFile::decrypt_icv_file(const psvpfs::path& destination_root) const
 
    outputStream.close();
 
+   //the encrypted file is padded to the sector size
+   if(in_place && !m_filepath.resize(realfileSize))
+   {
+      m_output << "Failed to resize " << m_filepath << std::endl;
+      return -1;
+   }
+
    return 0;
 }
 
-int PfsFile::decrypt_unicv_file(const psvpfs::path& destination_root) const
+int PfsFile::decrypt_unicv_file(const psvpfs::path& destination_root, bool in_place) const
 {
-   //create new file
-
    std::ofstream outputStream;
-   if(!m_filepath.create_empty_file(m_titleIdPath, destination_root, outputStream))
+   if(open_output(destination_root, in_place, outputStream) < 0)
       return -1;
 
    //open encrypted file
@@ -357,10 +381,10 @@ int PfsFile::decrypt_unicv_file(const psvpfs::path& destination_root) const
    return 0;
 }
 
-int PfsFile::decrypt_file(const psvpfs::path& destination_root) const
+int PfsFile::decrypt_file(const psvpfs::path& destination_root, bool in_place) const
 {
    if(img_spec_to_is_unicv(m_ngpfs.image_spec))
-      return decrypt_unicv_file(destination_root);
+      return decrypt_unicv_file(destination_root, in_place);
    else
-      return decrypt_icv_file(destination_root);
+      return decrypt_icv_file(destination_root, in_place);
 }

@@ -40,10 +40,13 @@ public:
 private:
    int init_crypt_ctx(CryptEngineWorkCtx* work_ctx, sig_tbl_t& block, std::uint32_t sector_base, std::uint32_t tail_size, unsigned char* source) const;
 
-   int decrypt_icv_file(const psvpfs::path& destination_root) const;
+   int open_output(const psvpfs::path& destination_root, bool in_place, std::ofstream& outputStream) const;
 
-   int decrypt_unicv_file(const psvpfs::path& destination_root) const;
+   int decrypt_icv_file(const psvpfs::path& destination_root, bool in_place) const;
+
+   int decrypt_unicv_file(const psvpfs::path& destination_root, bool in_place) const;
 
 public:
-   int decrypt_file(const psvpfs::path& destination_root) const;
+   //in_place writes the decrypted data over the encrypted file instead of to a new file under destination_root
+   int decrypt_file(const psvpfs::path& destination_root, bool in_place = false) const;
 };

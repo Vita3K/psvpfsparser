@@ -96,6 +96,13 @@ void getFileListNoPfs(psvpfs::path root_path, std::set<psvpfs::path>& files, std
    }
 }
 
+bool is_same_directory(const psvpfs::path& left, const psvpfs::path& right)
+{
+   std::error_code error;
+   const bool same = psvpfs::equivalent(left, right, error);
+   return !error && same;
+}
+
 psvpfs::path source_path_to_dest_path(const psvpfs::path& source_root, const psvpfs::path& dest_root, const psvpfs::path& source_path) {
    psvpfs::path dest_path = dest_root / psvpfs::relative(source_path, source_root);
    return psvpfs::path(dest_path.generic_string());
@@ -178,6 +185,30 @@ bool sce_junction::open(std::ifstream& in) const
    {
       return false;
    }
+}
+
+//open real file linked with this junction for writing over its data without truncating it
+bool sce_junction::open_for_overwrite(std::ofstream& out) const
+{
+   if(m_real.empty())
+      return false;
+
+   //in together with out keeps the existing data
+   out.open(m_real.generic_string().c_str(), std::ios::in | std::ios::out | std::ios::binary);
+
+   return out.is_open();
+}
+
+//resize real file linked with this junction
+bool sce_junction::resize(std::uintmax_t size) const
+{
+   if(m_real.empty())
+      return false;
+
+   std::error_code error;
+   psvpfs::resize_file(m_real, size, error);
+
+   return !error;
 }
 
 //create empty directory in destination root using path from this junction
@@ -276,6 +307,10 @@ bool sce_junction::copy_existing_file(const psvpfs::path& source_root, const psv
 
 const psvpfs::path &sce_junction::get_value() const {
     return m_value;
+}
+
+const psvpfs::path &sce_junction::get_real() const {
+    return m_real;
 }
 
 std::ostream& operator<<(std::ostream& os, const sce_junction& p)

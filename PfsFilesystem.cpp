@@ -31,6 +31,46 @@ int PfsFilesystem::mount()
    return 0;
 }
 
+//what is left only takes space, so failing to remove it does not fail the decryption
+void PfsFilesystem::remove_unlisted_files(const std::vector<sce_ng_pfs_file_t>& files, const std::vector<sce_ng_pfs_dir_t>& dirs) const
+{
+   std::set<psvpfs::path> listed;
+   for(auto& f : files)
+      listed.insert(f.path().get_real());
+   for(auto& d : dirs)
+      listed.insert(d.path().get_real());
+
+   std::vector<psvpfs::path> unlisted;
+   std::error_code error;
+   for(psvpfs::recursive_directory_iterator i(m_titleIdPath, error), end; !error && i != end; i.increment(error))
+   {
+      //recreate from generic string to normalize slashes, as the linked real paths are
+      psvpfs::path p(i->path().generic_string());
+      if(listed.find(p) == listed.end())
+         unlisted.push_back(p);
+   }
+
+   if(error)
+   {
+      m_output << "[WARNING] Failed to list " << m_titleIdPath.generic_string() << ": " << error.message() << std::endl;
+      return;
+   }
+
+   //a directory comes before its contents so going backwards empties it before it is reached
+   //a directory that still holds listed files stays
+   for(auto it = unlisted.rbegin(); it != unlisted.rend(); ++it)
+   {
+      std::error_code check;
+      if(psvpfs::is_directory(*it, check) && !psvpfs::is_empty(*it, check))
+         continue;
+
+      error.clear();
+      psvpfs::remove(*it, error);
+      if(error)
+         m_output << "[WARNING] Failed to remove " << it->generic_string() << ": " << error.message() << std::endl;
+   }
+}
+
 static void to_uppercase(std::string &str) {
    std::transform(str.begin(), str.end(), str.begin(), static_cast<int (*)(int)>(std::toupper));
 }
@@ -45,6 +85,8 @@ int PfsFilesystem::decrypt_files(const psvpfs::path& destTitleIdPath, PfsProgres
 
    const std::map<std::uint32_t, sce_junction>& pageMap = m_pageMapper->get_pageMap();
    const std::set<sce_junction>& emptyFiles = m_pageMapper->get_emptyFiles();
+
+   const bool in_place = is_same_directory(m_titleIdPath, destTitleIdPath);
 
    std::map<std::string, const sce_ng_pfs_file_t *> file_map;
    for (const auto &file : files) {
@@ -154,7 +196,9 @@ int PfsFilesystem::decrypt_files(const psvpfs::path& destTitleIdPath, PfsProgres
       //copy unencrypted files
       else if(is_unencrypted(file->file.m_info.header.type))
       {
-         if(!filepath.copy_existing_file(m_titleIdPath, destTitleIdPath, file->file.m_info.header.size))
+         const bool copied = in_place ? filepath.resize(file->file.m_info.header.size)
+                                      : filepath.copy_existing_file(m_titleIdPath, destTitleIdPath, file->file.m_info.header.size);
+         if(!copied)
          {
             m_output << "Failed to copy: " << filepath << std::endl;
             return -1;
@@ -169,7 +213,7 @@ int PfsFilesystem::decrypt_files(const psvpfs::path& destTitleIdPath, PfsProgres
       {
          PfsFile pfsFile(m_cryptops, m_iF00D, m_output, m_klicensee, m_titleIdPath, *file, filepath, ngpfs, t);
 
-         if(pfsFile.decrypt_file(destTitleIdPath) < 0)
+         if(pfsFile.decrypt_file(destTitleIdPath, in_place) < 0)
          {
             m_output << "Failed to decrypt: " << filepath << std::endl;
             return -1;
@@ -188,6 +232,9 @@ int PfsFilesystem::decrypt_files(const psvpfs::path& destTitleIdPath, PfsProgres
       if (progress)
         progress(processed_bytes, total_bytes, filepath.get_value().string());
    }
+
+   if(in_place)
+      remove_unlisted_files(files, dirs);
 
    return 0;
 }
